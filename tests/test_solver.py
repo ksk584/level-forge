@@ -71,7 +71,7 @@ def test_verify_finds_cheaper_plan_when_move_optimal_is_over_budget():
     assert info is not None and info["energy_cost"] <= 4 and lvl.energy == 4
     moves, _n, _t = solve(lvl, energy_budget=4)
     assert replay_return(lvl, moves)["solved"]
-    assert verify_level(Level.from_ascii(ENERGY_TRAP, energy=3), fix_energy=False) is None
+    assert verify_level(Level.from_ascii(ENERGY_TRAP, energy=0), fix_energy=False) is None
 
 
 def test_solver_routes_fragile_box_around_rough_tiles():

@@ -22,7 +22,7 @@ BOX_HEAVY = 1
 BOX_FRAGILE = 2
 BOX_KINDS = (BOX_NORMAL, BOX_HEAVY, BOX_FRAGILE)
 BOX_KIND_NAMES = {BOX_NORMAL: "normal", BOX_HEAVY: "heavy", BOX_FRAGILE: "fragile"}
-PUSH_COST = {BOX_NORMAL: 1, BOX_HEAVY: 3, BOX_FRAGILE: 1}
+PUSH_COST = {BOX_NORMAL: 0, BOX_HEAVY: 3, BOX_FRAGILE: 0}
 
 # Observation channels (one-hot) + 1 scalar for remaining energy.
 N_CHANNELS = 6  # wall, goal, box-normal, box-heavy, box-fragile, agent

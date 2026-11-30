@@ -30,11 +30,22 @@ def test_push_box_to_goal_solves():
     level = Level(walls, goals=[(4, 2)], boxes=[(2, 2, BOX_NORMAL)], agent=(1, 2), energy=10)
     env = SokobanEnv(level)
     env.step(3)  # push right: box 2->3
-    assert env.level.energy == 9
+    assert env.level.energy == 10
     _, reward, done, info = env.step(3)  # push right: box 3->4 (goal)
     assert done
     assert reward >= 100.0
     assert env.level.boxes_on_goals() == 1
+
+
+def test_normal_box_ignores_zero_energy():
+    walls = make_walls()
+    level = Level(walls, goals=[(4, 2)], boxes=[(2, 2, BOX_NORMAL)], agent=(1, 2), energy=0)
+    env = SokobanEnv(level)
+    env.step(3)
+    _, reward, done, info = env.step(3)
+    assert done
+    assert info["solved"]
+    assert env.failure is None
 
 
 def test_heavy_push_costs_three_energy():

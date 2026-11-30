@@ -3,12 +3,12 @@
 Rules
 -----
 * Move (walk)            : free; wall / blocked box => no-op, small penalty.
-* Push normal box (n)    : 1 energy; box must land on a free cell.
+* Push normal box (n)    : 0 energy; box must land on a free cell.
 * Push heavy box (h)     : 3 energy; cannot be pushed with insufficient energy.
-* Push fragile box (f)   : 1 energy; if the box lands on a rough floor tile
+* Push fragile box (f)   : 0 energy; if the box lands on a rough floor tile
   (``Level.rough``, '~') or in a crush cell it shatters and the episode fails.
   The agent and normal/heavy boxes cross rough tiles freely.
-* Energy reaches 0 before the puzzle is solved  => failure ``energy_exhaustion``.
+* Energy reaches 0 before solving (when heavy boxes exist) => failure ``energy_exhaustion``.
 * A non-goal box in a crush cell, or frozen by
   other boxes (freeze deadlock)                    => failure ``deadlock``.
 * All boxes on goals                               => success (+100).
@@ -25,7 +25,7 @@ from typing import Optional, Tuple
 
 import numpy as np
 
-from .grid import BOX_FRAGILE, PUSH_COST, Level
+from .grid import BOX_FRAGILE, BOX_HEAVY, PUSH_COST, Level
 from .solvability import any_frozen_off_goal, box_is_deadlocked, crush_cells
 
 ACTION_UP, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT = 0, 1, 2, 3
@@ -114,7 +114,7 @@ class SokobanEnv:
                 and not self._box_occupied(tx, ty)
             )
             # Heavy boxes additionally require enough remaining energy.
-            if not target_free or self.level.energy < cost:
+            if not target_free or (cost > 0 and self.level.energy < cost):
                 reward -= 5.0
                 # Blocked push (wall/box behind it, or heavy box without energy): costly no-op,
                 # not terminal -- reported via info['invalid_push'] (EVENT_INVALID_PUSH).
@@ -146,7 +146,7 @@ class SokobanEnv:
                 return self._after(reward - 10.0, failure=FAILURE_DEADLOCK)
             if self._is_complete():
                 return self._after(reward + 100.0, failure=None, solved=True)
-            if self.level.energy <= 0:
+            if self.level.energy <= 0 and any(k == BOX_HEAVY for _, _, k in self.level.boxes):
                 return self._after(reward - 10.0, failure=FAILURE_ENERGY)
             return self._after(reward, failure=None)
 
@@ -154,7 +154,7 @@ class SokobanEnv:
         self.level.agent = (nx, ny)
         if self._is_complete():
             return self._after(reward + 100.0, failure=None, solved=True)
-        if self.level.energy <= 0:
+        if self.level.energy <= 0 and any(k == BOX_HEAVY for _, _, k in self.level.boxes):
             return self._after(reward - 10.0, failure=FAILURE_ENERGY)
         return self._after(reward, failure=None)
 

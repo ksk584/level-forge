@@ -212,7 +212,6 @@ def cmd_watch(args):
 
 def cmd_play(args):
     from .population import generate_play_level
-    from .tk_viewer import run_game
 
     rng = np.random.default_rng(args.seed)
 
@@ -238,14 +237,21 @@ def cmd_play(args):
 
     if level is None:
         level = generate_next()
-    # RL agent: the model learned from players if there is one, else the payload experiment's GA agent
-    # (trained with heavy/fragile boxes and rough tiles), else the main experiment's GA agent.
-    ppo = args.ppo or next((p for p in (Path(args.learn_dir) / "model.zip",
-                                        Path("runs/ued_7x7_payload/ga_seed0/model.zip"),
-                                        Path("runs/ued_7x7/ga_seed0/model.zip")) if p.exists()), None)
-    print(f"[levelforge] RL agent: {ppo or 'none found (pass --ppo <model.zip>)'}")
-    run_game(level, generate_next, delay_ms=args.delay, ppo_model=str(ppo) if ppo else None,
-             learn_dir=args.learn_dir)
+    # RL agent: --ppo, else the agent trained on play's own puzzles, else the UED GA agents; a copy
+    # fine-tuned on your solves (in --learn-dir) is used only if it was tuned from that same model.
+    from .player_learning import resolve_play_model
+
+    ppo, base = resolve_play_model(args.learn_dir, args.ppo)
+    note = "" if ppo == base else f" (tuned on your solves, from {base})"
+    print(f"[levelforge] RL agent: {ppo or 'none found (pass --ppo <model.zip>)'}{note}")
+    if args.tk:
+        from .tk_viewer import run_game
+        run_game(level, generate_next, delay_ms=args.delay, ppo_model=ppo, learn_dir=args.learn_dir,
+                 base_model=base, raw_policy=args.raw_policy)
+        return
+    from .web_game import run_game
+    run_game(level, generate_next, ppo_model=ppo, learn_dir=args.learn_dir, port=args.port,
+             open_browser=not args.no_browser, base_model=base, raw_policy=args.raw_policy)
 
 
 def cmd_solve(args):
@@ -428,8 +434,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--size", type=int, default=None, help="random board size (default: 7, or the loaded level's size)")
     p.add_argument("--boxes", type=int, default=None, help="random box count (default: 1, or the loaded level's count)")
     p.add_argument("--seed", type=int, default=None, help="optional RNG seed; by default each launch is random")
-    p.add_argument("--delay", type=int, default=250, help="milliseconds between agent moves (30-5000)")
-    p.add_argument("--tk", action="store_true", help="accepted for compatibility; play uses the Tkinter game window")
+    p.add_argument("--delay", type=int, default=250, help="milliseconds between agent moves in the --tk window (30-5000)")
+    p.add_argument("--tk", action="store_true", help="use the old Tkinter window instead of the browser game")
+    p.add_argument("--port", type=int, default=8765, help="local port for the browser game (default 8765; any free port if taken)")
+    p.add_argument("--no-browser", action="store_true", help="start the browser game server without opening a browser")
     p.add_argument("--heavy", action="store_true", help="every random puzzle has one heavy box (a push costs 3 energy)")
     p.add_argument("--fragile", action="store_true",
                    help="every random puzzle has one fragile box and rough floor tiles that break it")
@@ -437,8 +445,11 @@ def build_parser() -> argparse.ArgumentParser:
                    help="every random puzzle has a random combination of plain, heavy and fragile boxes "
                         "(2-3 boxes, or --boxes N)")
     p.add_argument("--ppo", default=None,
-                   help="PPO model.zip for the RL agent button (default: <learn-dir>/model.zip, else "
-                        "runs/ued_7x7_payload/ga_seed0/model.zip, else runs/ued_7x7/ga_seed0/model.zip)")
+                   help="PPO model.zip for the RL agent (default: runs/play_agent/model.zip, else "
+                        "runs/ued_7x7_payload/ga_seed0/model.zip, else runs/ued_7x7/ga_seed0/model.zip; "
+                        "the copy tuned on your solves in --learn-dir is used when it derives from it)")
+    p.add_argument("--raw-policy", action="store_true",
+                   help="RL agent without play-time action masking / revisit penalty (as in the experiments)")
     p.add_argument("--learn-dir", default="runs/player_learning",
                    help="where your solved games (games.jsonl) and the player-tuned model (model.zip) are saved")
     p.set_defaults(func=cmd_play)

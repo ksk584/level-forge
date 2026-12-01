@@ -120,14 +120,46 @@ analysis/results.md, finals.json, success_curves.png, curriculum_regret.png, att
 greedy), the regret and pre/post-training success of the new curriculum levels, per-generation GA
 best/mean fitness, diversity, solvability yield and the fraction of candidates that break the agent.
 
-Play a fresh, random solvable puzzle with `python -m levelforge play`. Use the arrow keys or
-WASD to move. Three buttons choose who plays from the current position: **Player** (you),
-**RL agent** (the PPO policy) and **A\* solver**; **New random puzzle** generates another level.
+Play a fresh, random solvable puzzle with `python -m levelforge play`. It opens the game in your
+browser (a local server on `127.0.0.1:8765`; `--port`, `--no-browser`; `--tk` keeps the old
+Tkinter window). Arrow keys or WASD move (swipe on touch screens). The segmented control picks who
+plays from the current position: **You**, **RL agent** (the PPO policy) or **A\* solver** (keys
+1/2/3; Space pauses an agent). Z undoes a move, even after a lost attempt; R restarts, N draws a
+new puzzle, M mutes. The Python engine stays authoritative: the page (`src/levelforge/web/`) only
+animates the event each move reports (`web_game.py`), so rules, agents and learning are the same
+as in the Tk window. Wooden crates cost 1 energy, steel crates (heavy) 3, glass crates (fragile)
+break on gravel (rough floor); brass plates are the goals.
+
+**The RL agent in play.** `play` loads `runs/play_agent_mix2/model.zip` (else `runs/play_agent/model.zip`): the payload GA agent trained
+further on the puzzles `play` itself generates (one plain, heavy or glass crate with route-blocking
+gravel; two plain crates; two and three mixed crates), with a learnability-weighted curriculum over
+those categories (`scripts/train_play_agent.py`, 4M steps, ~70 min on 8 CPU cores; test-set results
+in `runs/play_agent/test.json`). Raw sampled policy on 100 unseen test puzzles per category, before
+-> after: one plain crate 0.86 -> 0.94, heavy 0.84 -> 0.87, glass 0.23 -> 0.48, two plain crates
+0.24 -> 0.52, two mixed 0.13 -> 0.21, three mixed 0.02 -> 0.08 (validation was still rising at 4M).
+A second run continued for 6M steps with mixed-crate categories weighted 3x (`--focus mix2,mix3`,
+`runs/play_agent_mix2`): raw policy two mixed 0.21 -> 0.29, three mixed 0.08 -> 0.10, other
+categories within 0.02; in play (with the aids below) mixed 2-3 crate puzzles 65% -> 76% solved on
+80 puzzles, single crates unchanged (100/100/95%).
+The UED agents were trained only on one-crate levels without route-blocking gravel, so in `play`
+they broke glass crates on gravel and solved about 5% of `--mix` puzzles. While playing, the
+PPO network still decides every move, with play-time aids (`rl_player.py`): each move is simulated
+one step ahead; moves that change nothing or lose on the spot (deadlock, shattered glass, no
+energy) are masked out (invalid-action masking plus a safety shield); the rest are scored by
+`log pi(a|s) + r + 0.99 V(s')` with the agent's own critic V (one step of policy improvement);
+a revisit penalty (player and crate squares, not energy) stops it pacing or shuffling a crate back
+and forth; and it takes the best-scoring move instead of sampling. On 30 puzzles per type this
+raised success from 80% to 90% and cut moves from up to 4.9x to 1.3-3.3x the A* plan (energy
+1.1-1.4x); with the retrained model, moves drop further to 1.1-2.1x (energy 1.0-1.2x) at the same
+success (100% on one crate, 95% glass, 60% for 2-3 mixed crates; 40 puzzles each). `--raw-policy` turns all aids off. All experiment numbers use the raw policy.
 
 **Learning from players.** Every puzzle you solve without agent help is saved to
 `runs/player_learning/games.jsonl`. Straight after each solve, the RL agent is fine-tuned by
 behaviour cloning on all saved games and written to `runs/player_learning/model.zip`, which the
-next `play` session loads. The agent's skill comes from reinforcement learning (`ued-*`); this
+next `play` session loads. The update is kept only if the agent still solves as many of 24 fixed
+check puzzles (one puzzle of slack); otherwise the previous policy is restored, because copying a
+few games can make it worse elsewhere. A tuned copy is used only with the model it was tuned
+from (`base.json`), so a newer trained agent is never hidden behind an older tuned one. The agent's skill comes from reinforcement learning (`ued-*`); this
 adds imitation of players on top. It copies your moves, including roundabout ones, and only
 learns from boards of its own training size (7×7 for the default model). Choose the starting
 model with `--ppo <model.zip>` and the folder with `--learn-dir`.
@@ -147,7 +179,7 @@ With `--level`, the flags apply only to puzzles from **New random puzzle**.
 **Mixed boxes.** `--mix` gives every new puzzle a random combination of plain, heavy and fragile
 boxes: 2 or 3 boxes (or `--boxes N`), at least two different types, and possibly two heavy or two
 fragile boxes. Fragile boxes bring rough floor with them. `--mix` replaces `--heavy`/`--fragile`.
-The RL agent was trained on one-box puzzles, so expect it to struggle with these. Press R to restart and Esc to quit. Set difficulty
+The RL agent was trained on one-box puzzles, so expect it to struggle with these. Set difficulty
 with `--size` and `--boxes`, or start from an existing JSON level with `--level <file.json>`.
 
 Inspect any level: `python -m levelforge render --level <file.json> --out x.png`,

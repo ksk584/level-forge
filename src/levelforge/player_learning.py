@@ -89,3 +89,104 @@ def learn_from_players(model, games: Sequence[Dict], epochs: int = 10) -> Option
         policy.optimizer.step()
     policy.set_training_mode(False)
     return {"games": used, "moves": int(len(acts)), "loss": loss.item()}
+
+
+# ---------------------------------------------------------------------- #
+# Which model `play` uses, and keeping player fine-tuning from making it worse.
+
+DEFAULT_BASES = (
+    "runs/play_agent_mix2/model.zip",            # + 6M steps weighted towards mixed crates (--focus mix2,mix3)
+    "runs/play_agent/model.zip",                 # trained on play's own puzzles (scripts/train_play_agent.py)
+    "runs/ued_7x7_payload/ga_seed0/model.zip",   # UED payload experiment, GA condition
+    "runs/ued_7x7/ga_seed0/model.zip",           # main UED experiment, GA condition
+)
+
+
+def _stamp(path) -> dict:
+    p = Path(path).resolve()
+    return {"base": str(p), "base_mtime": p.stat().st_mtime}
+
+
+def resolve_play_model(learn_dir, ppo: Optional[str] = None) -> Tuple[Optional[str], Optional[str]]:
+    """(model to load, base it belongs to) for ``play``.
+
+    The base is ``ppo`` or the first existing ``DEFAULT_BASES`` entry.  The player-tuned model in
+    ``learn_dir`` is used only if it was fine-tuned from that same base file; a tuned copy of an
+    older base is ignored (the next solve re-learns all saved games on top of the new base).
+    """
+    base = ppo or next((p for p in DEFAULT_BASES if Path(p).exists()), None)
+    if base is None or not Path(base).exists():
+        return None, None
+    tuned, meta = Path(learn_dir) / "model.zip", Path(learn_dir) / "base.json"
+    if tuned.exists() and meta.exists():
+        try:
+            if json.loads(meta.read_text(encoding="utf-8")) == _stamp(base):
+                return str(tuned), str(base)
+        except (json.JSONDecodeError, OSError):
+            pass
+    return str(base), str(base)
+
+
+def save_tuned(model, learn_dir, base) -> Path:
+    learn_dir = Path(learn_dir)
+    learn_dir.mkdir(parents=True, exist_ok=True)
+    model.save(str(learn_dir / "model.zip"))
+    (learn_dir / "base.json").write_text(json.dumps(_stamp(base)), encoding="utf-8")
+    return learn_dir / "model.zip"
+
+
+_CHECK_CACHE: Dict[Tuple[int, int], List[Level]] = {}
+
+
+def check_levels(shape: Tuple[int, int], per_kind: int = 6) -> List[Level]:
+    """A fixed set of play puzzles (plain, heavy, glass, two mixed crates) for ``shape`` boards."""
+    from .population import generate_play_level
+
+    h, w = shape
+    if h != w:
+        return []
+    key = (h, per_kind)
+    if key not in _CHECK_CACHE:
+        rng = np.random.default_rng(424242)
+        kinds = (dict(), dict(heavy=True), dict(fragile=True), dict(n_boxes=2, mix=True))
+        _CHECK_CACHE[key] = [generate_play_level(rng, size=h, **kw) for kw in kinds for _ in range(per_kind)]
+    return _CHECK_CACHE[key]
+
+
+def check_success(model, levels: Sequence[Level], max_steps: int = 300) -> float:
+    """Success of the play-time agent (``RLPlayer``) on ``levels``, with fixed sampling seeds."""
+    from .rl_player import RLPlayer
+
+    solved = 0
+    for i, level in enumerate(levels):
+        player = RLPlayer(model, seed=i)
+        env = SokobanEnv(level, max_steps=max_steps)
+        while not env.done:
+            env.step(player.act(env))
+        solved += env.failure is None
+    return solved / max(1, len(levels))
+
+
+def learn_with_check(model, games: Sequence[Dict], tolerance: int = 1) -> Optional[Dict]:
+    """Behaviour-clone on the player games, but keep the update only if the agent stays as good.
+
+    Success on ``check_levels`` is measured before and after; if the tuned agent solves more than
+    ``tolerance`` fewer check puzzles, the policy (and optimiser state) is restored.  Copying a
+    handful of games can otherwise overfit and make the agent worse at everything else.
+    """
+    import copy
+
+    levels = check_levels(tuple(model.observation_space.shape[1:]))
+    before = check_success(model, levels) if levels else None
+    saved = copy.deepcopy(model.policy.state_dict())
+    saved_opt = copy.deepcopy(model.policy.optimizer.state_dict())
+    info = learn_from_players(model, games)
+    if info is None:
+        return None
+    after = check_success(model, levels) if levels else None
+    kept = before is None or after * len(levels) >= before * len(levels) - tolerance
+    if not kept:
+        model.policy.load_state_dict(saved)
+        model.policy.optimizer.load_state_dict(saved_opt)
+    info.update(before=before, after=after, kept=kept, check_puzzles=len(levels))
+    return info

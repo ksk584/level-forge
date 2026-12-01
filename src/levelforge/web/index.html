@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LevelForge: crate puzzles</title>
+<meta name="description" content="Push every crate onto a plate before your energy runs out. Hand over to the RL agent or the A* solver at any move.">
+<meta name="theme-color" content="#0d0c0a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='4' y='4' width='24' height='24' rx='3' fill='%23b0773f'/%3E%3Cpath d='M4 4l24 24M28 4L4 28' stroke='%236b4220' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#dock">Skip to game controls</a>
+<div class="app" id="app">
+  <header class="top">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div class="brand-text">
+        <span class="brand-name">LevelForge</span>
+        <span class="brand-sub" id="puzzle-label">Puzzle 01</span>
+      </div>
+    </div>
+
+    <ul class="legend" id="legend" aria-label="What is on this board"></ul>
+
+    <div class="meters">
+      <div class="meter meter-energy" id="energy" data-level="ok">
+        <div class="meter-head">
+          <span class="meter-label">Energy</span>
+          <span class="meter-value"><span id="energy-value">0</span><span class="meter-of" id="energy-max">/0</span></span>
+        </div>
+        <div class="bar" aria-hidden="true"><span class="bar-fill" id="energy-fill"></span></div>
+      </div>
+      <div class="meter meter-crates">
+        <div class="meter-head">
+          <span class="meter-label">Crates<span class="wide"> placed</span></span>
+          <span class="meter-value"><span id="crates-value">0</span><span class="meter-of" id="crates-max">/0</span></span>
+        </div>
+        <div class="pips" id="pips" aria-hidden="true"></div>
+      </div>
+      <div class="meter meter-moves">
+        <div class="meter-head">
+          <span class="meter-label">Moves</span>
+          <span class="meter-value" id="moves-value">0</span>
+        </div>
+        <div class="meter-foot" id="pushes-value">0 pushes</div>
+      </div>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <canvas id="board" role="img" aria-label="Puzzle board"></canvas>
+    <div class="actor-tag" id="actor-tag" hidden>
+      <span class="actor-dot"></span><span id="actor-text">RL agent playing</span>
+    </div>
+
+    <div class="result" id="result" hidden>
+      <div class="result-card" role="dialog" aria-modal="false" aria-labelledby="result-title">
+        <p class="result-kicker" id="result-kicker">Puzzle 01</p>
+        <h2 class="result-title" id="result-title">Puzzle solved</h2>
+        <p class="result-sub" id="result-sub"></p>
+        <dl class="result-stats">
+          <div><dt>Moves</dt><dd id="r-moves">0</dd></div>
+          <div><dt>Pushes</dt><dd id="r-pushes">0</dd></div>
+          <div><dt>Energy left</dt><dd id="r-energy">0</dd></div>
+        </dl>
+        <div class="result-actions" id="result-actions"></div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="dock" id="dock" tabindex="-1">
+    <div class="seg" id="modes" role="radiogroup" aria-label="Who plays">
+      <span class="seg-thumb" id="seg-thumb" aria-hidden="true"></span>
+      <button class="seg-btn" role="radio" data-mode="player" aria-checked="true">You<kbd>1</kbd></button>
+      <button class="seg-btn" role="radio" data-mode="rl" aria-checked="false">RL agent<kbd>2</kbd></button>
+      <button class="seg-btn" role="radio" data-mode="astar" aria-checked="false">A* solver<kbd>3</kbd></button>
+    </div>
+
+    <div class="speed" id="speed" hidden>
+      <span class="speed-label">Speed</span>
+      <button class="chip" data-speed="slow" aria-pressed="false">Slow</button>
+      <button class="chip" data-speed="normal" aria-pressed="true">Normal</button>
+      <button class="chip" data-speed="fast" aria-pressed="false">Fast</button>
+      <button class="chip chip-pause" id="pause" aria-pressed="false">Pause<kbd>Space</kbd></button>
+    </div>
+
+    <div class="actions">
+      <button class="btn" id="undo" aria-keyshortcuts="Z">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5 3 9l4 4M3.5 9H12a5 5 0 0 1 0 10h-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Undo<kbd>Z</kbd>
+      </button>
+      <button class="btn" id="restart" aria-keyshortcuts="R">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10a6 6 0 1 0 2-4.5M4 3v3.5h3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Restart<kbd>R</kbd>
+      </button>
+      <button class="btn btn-primary" id="new" aria-keyshortcuts="N">
+        New puzzle<kbd>N</kbd>
+      </button>
+      <button class="btn btn-icon" id="sound" aria-pressed="true" aria-label="Sound on (M)">
+        <svg class="ico-on" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8v4h3l4 3V5L6 8H3Z" fill="currentColor"/><path d="M13 7.5a3.5 3.5 0 0 1 0 5M15 5a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <svg class="ico-off" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8v4h3l4 3V5L6 8H3Z" fill="currentColor"/><path d="m13 8 4 4m0-4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </footer>
+
+  <p class="hint" id="hint">Arrow keys or WASD to move · swipe on touch screens</p>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+<script src="game.js"></script>
+</body>
+</html>

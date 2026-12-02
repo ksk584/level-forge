@@ -36,15 +36,24 @@ _DIR = {"Up": 0, "w": 0, "Down": 1, "s": 1, "Left": 2, "a": 2, "Right": 3, "d": 
 
 
 class _PPOActor:
-    """Drives the viewer with a loaded PPO model (sampled actions, as in evaluation, unless deterministic)."""
+    """Drives the viewer with a loaded PPO model.
 
-    def __init__(self, model, deterministic: bool = False):
+    ``play`` uses ``RLPlayer`` (action masking + revisit penalty, see rl_player.py); ``watch``
+    replays the raw policy, sampled as in evaluation unless deterministic.
+    """
+
+    def __init__(self, model, deterministic: bool = False, play_aids: bool = False):
+        from .rl_player import RLPlayer
+
         self.model, self.deterministic = model, deterministic
+        self.player = RLPlayer(model) if play_aids else None
 
-    def act(self, level: Level) -> int:
+    def act(self, env) -> int:
+        if self.player is not None:
+            return self.player.act(env)
         from .gym_env import encode_obs
 
-        action, _ = self.model.predict(encode_obs(level)[None], deterministic=self.deterministic)
+        action, _ = self.model.predict(encode_obs(env.level)[None], deterministic=self.deterministic)
         return int(action[0])
 
 
@@ -64,7 +73,7 @@ def _run(level: Level, checkpoint: str | None, delay_ms: int, explore: float, se
          solver_moves: list[int] | None = None, ppo_model: str | None = None,
          deterministic: bool = False, max_steps: int | None = None,
          level_factory: Callable[[], Level] | None = None, switchable: bool = False,
-         learn_dir: str | None = None):
+         learn_dir: str | None = None, base_model: str | None = None, raw_policy: bool = False):
     try:
         import tkinter as tk
     except ImportError as e:  # pragma: no cover
@@ -243,7 +252,7 @@ def _run(level: Level, checkpoint: str | None, delay_ms: int, explore: float, se
             h, w = model.observation_space.shape[1:]
             state["notice"] = f"RL agent was trained on {w}x{h} boards only"
         else:
-            state["agent"] = _PPOActor(model)
+            state["agent"] = _PPOActor(model, play_aids=not raw_policy)
             state["mode"] = "rl"
             state["notice"] = "RL agent playing"
             state["paused"] = False
@@ -268,7 +277,7 @@ def _run(level: Level, checkpoint: str | None, delay_ms: int, explore: float, se
         draw()
 
     def on_player_solved():
-        from .player_learning import learn_from_players, load_games, record_game
+        from .player_learning import learn_with_check, load_games, record_game, save_tuned
 
         games_path = Path(learn_dir) / "games.jsonl"
         record_game(games_path, state["level"], state["moves"])
@@ -282,9 +291,14 @@ def _run(level: Level, checkpoint: str | None, delay_ms: int, explore: float, se
         state["notice"] = "Game saved - RL agent is learning from your solve..."
         draw()
         root.update_idletasks()
-        info = learn_from_players(model, load_games(games_path))
-        model.save(str(Path(learn_dir) / "model.zip"))
-        state["notice"] = f"RL agent learned from {info['games']} player game(s)"
+        info = learn_with_check(model, load_games(games_path))
+        if info is None:
+            state["notice"] = "Game saved (the RL agent only learns from boards of its own size)"
+        elif not info["kept"]:
+            state["notice"] = "Game saved; copying it made the RL agent worse, so it kept its old skills"
+        else:
+            save_tuned(model, learn_dir, base_model or ppo_model)
+            state["notice"] = f"RL agent learned from {info['games']} player game(s)"
 
     def new_level():
         if level_factory is None:
@@ -329,7 +343,7 @@ def _run(level: Level, checkpoint: str | None, delay_ms: int, explore: float, se
                 return
             action = current_agent.select_action()
         elif isinstance(current_agent, _PPOActor):
-            action = current_agent.act(env.level)
+            action = current_agent.act(env)
         else:
             vec = flatten_obs(state["obs"], env.level.energy)
             action = current_agent.select_action(vec, greedy=(explore <= 0.0))
@@ -400,9 +414,11 @@ def run(level: Level):
 
 
 def run_game(level: Level, generate_next: Callable[[], Level], delay_ms: int = 250,
-             ppo_model: str | None = None, learn_dir: str = "runs/player_learning"):
+             ppo_model: str | None = None, learn_dir: str = "runs/player_learning",
+             base_model: str | None = None, raw_policy: bool = False):
     _run(level, checkpoint=None, delay_ms=delay_ms, explore=0.0, seed=0, ppo_model=ppo_model,
-         max_steps=500, level_factory=generate_next, switchable=True, learn_dir=learn_dir)
+         max_steps=500, level_factory=generate_next, switchable=True, learn_dir=learn_dir,
+         base_model=base_model, raw_policy=raw_policy)
 
 
 def run_agent(level: Level, checkpoint: str, delay_ms: int = 350, explore: float = 0.0, seed: int = 0):

@@ -51,9 +51,56 @@ class GridCNN(nn.Module):
         return self.net(x)
 
 
-def _make_extractor_class():
+class _ResBlock(nn.Module):
+    def __init__(self, channels: int):
+        super().__init__()
+        self.block = nn.Sequential(
+            nn.Conv2d(channels, channels, 3, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(channels, channels, 3, padding=1),
+        )
+        self.relu = nn.ReLU()
+
+    def forward(self, x):
+        return self.relu(x + self.block(x))
+
+
+class ResGridCNN(nn.Module):
+    """Residual conv stack for multi-box 7x7 Sokoban planning."""
+
+    def __init__(self, observation_space, features_dim: int = 512):
+        super().__init__()
+        c, h, w = observation_space.shape
+        self.features_dim = features_dim
+        self.net = nn.Sequential(
+            nn.Conv2d(c, 64, 3, padding=1), nn.ReLU(),
+            _ResBlock(64),
+            _ResBlock(64),
+            nn.Conv2d(64, 128, 3, padding=1), nn.ReLU(),
+            _ResBlock(128),
+            _ResBlock(128),
+            nn.Flatten(),
+            nn.Linear(128 * h * w, features_dim), nn.ReLU(),
+        )
+
+    def forward(self, x):
+        return self.net(x)
+
+
+def _make_extractor_class(arch: str = "cnn"):
     # Imported lazily so the rest of the package works without SB3 installed.
     from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
+
+    if arch == "resnet":
+        class ResGridCNNExtractor(BaseFeaturesExtractor):
+            def __init__(self, observation_space, features_dim: int = 512):
+                super().__init__(observation_space, features_dim)
+                self.cnn = ResGridCNN(observation_space, features_dim)
+
+            def forward(self, obs):
+                return self.cnn(obs)
+
+        return ResGridCNNExtractor
 
     class GridCNNExtractor(BaseFeaturesExtractor):
         def __init__(self, observation_space, features_dim: int = 256):
@@ -82,14 +129,16 @@ class PPOAgent:
                                    shaping_weight=c["shaping_weight"], reward_mode=c["reward_mode"]))
             for _ in range(c["n_envs"])
         ])
+        arch = c.get("arch", "cnn")
+        net_arch = c.get("net_arch", dict(pi=[128], vf=[128]))
         self.model = PPO(
             "CnnPolicy", self.vec_env, seed=seed, device=device, verbose=0,
             n_steps=c["n_steps"], batch_size=c["batch_size"], n_epochs=c["n_epochs"],
             learning_rate=c["learning_rate"], gamma=c["gamma"], gae_lambda=c["gae_lambda"],
             clip_range=c["clip_range"], ent_coef=c["ent_coef"], vf_coef=c["vf_coef"],
-            policy_kwargs=dict(features_extractor_class=_make_extractor_class(),
+            policy_kwargs=dict(features_extractor_class=_make_extractor_class(arch),
                                features_extractor_kwargs=dict(features_dim=c["features_dim"]),
-                               normalize_images=False, net_arch=dict(pi=[128], vf=[128])),
+                               normalize_images=False, net_arch=net_arch),
         )
         self.timesteps = 0
 

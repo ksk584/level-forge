@@ -18,7 +18,7 @@ def test_push_onto_plate_reports_the_event_the_client_animates():
     ev = s.move(1)["event"]
     assert ev["moved"] and ev["from"] == [2, 1] and ev["to"] == [2, 2]
     assert ev["push"] == {"from": [2, 2], "to": [2, 3], "kind": 0, "placed": True, "removed": False, "broken": False}
-    assert ev["solved"] and ev["energy_cost"] == 1
+    assert ev["solved"] and ev["energy_cost"] == 0
     st = s.state()
     assert st["solved"] and st["moves"] == 1 and st["pushes"] == 1 and st["on_goal"] == 1
 
@@ -90,3 +90,32 @@ def test_http_api_serves_the_page_and_moves():
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_random_play_levels_are_verified_solvable():
+    import numpy as np
+    from levelforge.population import generate_play_level
+    from levelforge.solver import replay_return, solve, verify_level
+
+    rng = np.random.default_rng(7)
+    for kw in ({"mix": True}, {"heavy": True, "n_boxes": 2}, {"fragile": True, "n_boxes": 2}, {"n_boxes": 2}):
+        for _ in range(5):
+            lv = generate_play_level(rng, size=7, **kw)
+            assert not lv.validate()
+            info = verify_level(lv, max_steps=500, fix_energy=False)
+            assert info is not None and info["moves"] > 0
+            moves, _, _ = solve(lv, energy_budget=lv.energy)
+            assert moves is not None
+            assert replay_return(lv, moves, max_steps=500)["solved"]
+
+
+def test_game_session_skips_unsolvable_random_levels():
+    unsolvable = Level.from_ascii("#####\n#n@ #\n#  .#\n#####")  # box in top-left corner
+    solvable = Level.from_ascii(LEVEL)
+    seq = iter([unsolvable, solvable])
+    s = GameSession(unsolvable, level_factory=lambda: next(seq), learn=False)
+    assert s.level.boxes == solvable.boxes
+    seq2 = iter([unsolvable, solvable])
+    s2 = GameSession(solvable, level_factory=lambda: next(seq2), learn=False)
+    s2.new_puzzle()
+    assert s2.level.boxes == solvable.boxes

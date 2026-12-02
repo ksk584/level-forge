@@ -95,8 +95,10 @@ def learn_from_players(model, games: Sequence[Dict], epochs: int = 10) -> Option
 # Which model `play` uses, and keeping player fine-tuning from making it worse.
 
 DEFAULT_BASES = (
+    "runs/play_agent_gpu/model.zip",             # 7x7 GPU-trained ResGridCNN A*+DAgger+PPO policy
     "runs/play_agent_mix2/model.zip",            # + 6M steps weighted towards mixed crates (--focus mix2,mix3)
     "runs/play_agent/model.zip",                 # trained on play's own puzzles (scripts/train_play_agent.py)
+    "runs/ued_7x7_refined/model.zip",            # 7x7 1-4 box A*+D4+DAgger GPU-trained PPO policy
     "runs/ued_7x7_payload/ga_seed0/model.zip",   # UED payload experiment, GA condition
     "runs/ued_7x7/ga_seed0/model.zip",           # main UED experiment, GA condition
 )

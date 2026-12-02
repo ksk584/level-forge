@@ -188,3 +188,28 @@ def verify_level(level: Level, max_steps: int = 300, max_nodes: int = 60_000,
         agent = nxt
     return {"moves": len(moves), "pushes": pushes, "energy_cost": cost,
             "solver_return": rep["return"]}
+
+
+def next_solvable_level(
+    level_factory,
+    max_steps: int = 500,
+    max_nodes: int = 60_000,
+    time_limit_s: float = 5.0,
+    max_tries: int = 30,
+) -> Level:
+    """Draw from ``level_factory`` until a structurally valid, solver-verified level is found."""
+    for _ in range(max_tries):
+        cand = level_factory()
+        if (
+            not cand.validate()
+            and verify_level(
+                cand,
+                max_steps=max_steps,
+                max_nodes=max_nodes,
+                time_limit_s=time_limit_s,
+                fix_energy=False,
+            )
+            is not None
+        ):
+            return cand
+    raise RuntimeError(f"could not obtain a solvable level in {max_tries} tries")

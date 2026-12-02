@@ -115,6 +115,12 @@ def _run(level: Level, checkpoint: str | None, delay_ms: int, explore: float, se
         else:
             mode = "You are playing"
     max_steps = max_steps or (500 if agent else 10**9)
+    verify_steps = min(max_steps, 500)
+    if level_factory is not None:
+        from .solver import next_solvable_level, verify_level
+
+        if level.validate() or verify_level(level, max_steps=verify_steps, fix_energy=False) is None:
+            level = next_solvable_level(level_factory, max_steps=verify_steps)
     state = {
         "level": level,
         "agent": agent,
@@ -303,8 +309,10 @@ def _run(level: Level, checkpoint: str | None, delay_ms: int, explore: float, se
     def new_level():
         if level_factory is None:
             return
+        from .solver import next_solvable_level
+
         cancel_agent_tick()
-        state["level"] = level_factory()
+        state["level"] = next_solvable_level(level_factory, max_steps=verify_steps)
         state["env"] = SokobanEnv(state["level"], max_steps=max_steps)
         new_width = state["level"].width * CELL
         new_height = state["level"].height * CELL

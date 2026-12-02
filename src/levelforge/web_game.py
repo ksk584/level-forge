@@ -49,6 +49,11 @@ class GameSession:
         self.learning = False          # behaviour cloning on player games runs in a thread
         self.notice = ""
         self.puzzle = 0
+        if self.level_factory is not None:
+            from .solver import next_solvable_level, verify_level
+
+            if level.validate() or verify_level(level, max_steps=self.max_steps, fix_energy=False) is None:
+                level = next_solvable_level(self.level_factory, max_steps=self.max_steps)
         self._load(level)
 
     # ------------------------------------------------------------------ #
@@ -180,7 +185,14 @@ class GameSession:
                 self._reset_attempt()
                 self.notice = "This puzzle was loaded from a file: restarted it"
                 return {}
-            self._load(self.level_factory())
+            from .solver import next_solvable_level
+
+            try:
+                nxt = next_solvable_level(self.level_factory, max_steps=self.max_steps)
+            except RuntimeError:
+                self.notice = "Could not generate a solvable puzzle; try again"
+                return {}
+            self._load(nxt)
             self.notice = ""
             return {}
 

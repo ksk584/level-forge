@@ -333,6 +333,8 @@ def random_solvable_level(
         if info is None:
             continue
         level.energy = info["energy_cost"] + energy_slack
+        if verify_level(level, max_steps=max_steps, max_nodes=max_nodes, fix_energy=False) is None:
+            continue
         if stats is not None:
             stats["verified"] = stats.get("verified", 0) + 1
         return level
